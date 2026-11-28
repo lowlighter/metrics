@@ -28,6 +28,10 @@ All product and company names are trademarks™ or registered® trademarks of th
 </table>
 <!--/header-->
 
+## Star history
+
+The charts use GitHub's [anonymous repository star history API](https://docs.github.com/en/rest/activity/starring#get-repository-star-history). The API reports new stars, not historical unstar events, and its day boundaries are not guaranteed to align with UTC. The cumulative chart is estimated backwards from the current count. The optional worldmap still requires permission to list individual stargazers.
+
 ## 🗝️ Obtaining a Google Maps API token
 
 Some features like `plugin_stagazers_worldmap` require a Google Geocoding API token.
