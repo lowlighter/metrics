@@ -1,5 +1,7 @@
+import {collectHistory} from "./history.mjs"
+
 //Setup
-export default async function({login, graphql, data, imports, q, queries, account}, {enabled = false, extras = false, "worldmap.token": _worldmap_token} = {}) {
+export default async function({login, graphql, rest, data, imports, q, queries, account}, {enabled = false, extras = false, "worldmap.token": _worldmap_token} = {}) {
   //Plugin execution
   try {
     //Check if plugin is enabled and requirements are met
@@ -13,36 +15,24 @@ export default async function({login, graphql, data, imports, q, queries, accoun
       console.debug(`metrics/compute/${login}/plugins > stargazers > set days to ${days}`)
     }
 
-    //Retrieve stargazers from graphql api
-    console.debug(`metrics/compute/${login}/plugins > stargazers > querying api`)
+    //Retrieve anonymous daily star counts from the REST history API.
     const repositories = data.user.repositories.nodes.map(({name: repository, owner: {login: owner}}) => ({repository, owner})) ?? []
-    const dates = []
+    const increments = {dates: Object.fromEntries([...new Array(days).fill(null).map((_, i) => [new Date(Date.now() - i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10), 0]).reverse()]), max: NaN, min: NaN}
     const locations = []
     for (const {repository, owner} of repositories) {
-      //Iterate through stargazers
-      console.debug(`metrics/compute/${login}/plugins > stargazers > retrieving stargazers of ${repository}`)
-      let cursor = null
-      let pushed = 0
-      do {
-        console.debug(`metrics/compute/${login}/plugins > stargazers > retrieving stargazers of ${repository} after ${cursor}`)
-        const {repository: {stargazers: {edges}}} = await graphql(queries.stargazers({login: owner, repository, after: cursor ? `after: "${cursor}"` : "", location: _worldmap ? "node { location }" : ""}))
-        cursor = edges?.[edges?.length - 1]?.cursor
-        dates.push(...edges.map(({starredAt}) => new Date(starredAt)))
-        if (_worldmap)
+      console.debug(`metrics/compute/${login}/plugins > stargazers > retrieving history of ${repository}`)
+      await collectHistory(rest, {repository, owner}, increments.dates)
+      // The optional worldmap still requires access to individual stargazers.
+      if (_worldmap) {
+        let cursor = null
+        do {
+          const {repository: {stargazers: {edges}}} = await graphql(queries.stargazers({login: owner, repository, after: cursor ? `after: "${cursor}"` : "", location: "node { location }"}))
           locations.push(...edges.map(({node: {location}}) => location))
-        pushed = edges.length
+          cursor = edges.at(-1)?.cursor
+        }
+        while (cursor)
       }
-      while ((pushed) && (cursor))
-      console.debug(`metrics/compute/${login}/plugins > stargazers > loaded ${dates.length} stargazers for ${repository}`)
     }
-    console.debug(`metrics/compute/${login}/plugins > stargazers > loaded ${dates.length} stargazers in total`)
-
-    //Compute stargazers increments
-    const increments = {dates: Object.fromEntries([...new Array(days).fill(null).map((_, i) => [new Date(Date.now() - i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10), 0]).reverse()]), max: NaN, min: NaN}
-    dates
-      .map(date => date.toISOString().slice(0, 10))
-      .filter(date => date in increments.dates)
-      .map(date => increments.dates[date]++)
     increments.min = Math.min(...Object.values(increments.dates))
     increments.max = Math.max(...Object.values(increments.dates))
 
